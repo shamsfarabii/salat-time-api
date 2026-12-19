@@ -5,8 +5,9 @@ import {
   DEFAULT_ASR_MADHAB,
   DEFAULT_AUDIO_BASE_DIR,
 } from './config.js';
+import { assertPlayAudio } from './event-scheduler.js';
 import { getMatchingAdhanPrayer } from './get-matching-adhan.js';
-import { playStartThenAdhan } from './play-prayer-adhan-sequence.js';
+import { playStartThenAdhan } from './play-start-then-adhan.js';
 import { resolveAdhanSalahTimes } from './resolve-adhan-times.js';
 
 /**
@@ -31,8 +32,8 @@ import { resolveAdhanSalahTimes } from './resolve-adhan-times.js';
  */
 
 /**
- * Compute today's salah times, check whether `now` matches any configured prayer,
- * and play Start then Adhan when it does.
+ * Compute today's salah times, and play Start then Adhan when a configured
+ * prayer time arrived less than a minute before `now`.
  *
  * @param {CheckAndPlayAdhanOptions} options
  * @returns {Promise<{ prayer: string, time: Date, audioKind: 'start' | 'adhan' } | null>}
@@ -52,9 +53,7 @@ export async function checkAndPlayAdhan({
     throw new Error('latitude and longitude must be finite numbers');
   }
 
-  if (typeof playAudio !== 'function') {
-    throw new Error('playAudio callback is required');
-  }
+  assertPlayAudio(playAudio);
 
   const salahTimes = resolveAdhanSalahTimes(
     computeSalahTimes(now, { latitude, longitude }),
@@ -66,19 +65,13 @@ export async function checkAndPlayAdhan({
     return null;
   }
 
-  const prayerTime = salahTimes[prayer];
-  if (!(prayerTime instanceof Date) || Number.isNaN(prayerTime.getTime())) {
-    throw new Error(`Computed time for ${prayer} is invalid`);
-  }
-
-  const audioFile = audioFiles[prayer];
-  if (!audioFile) {
+  if (!audioFiles[prayer]) {
     throw new Error(`No audio file configured for prayer: ${prayer}`);
   }
 
   return playStartThenAdhan({
     prayer,
-    prayerTime,
+    prayerTime: salahTimes[prayer],
     audioFiles,
     audioBaseDir,
     playAudio,

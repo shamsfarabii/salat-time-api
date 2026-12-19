@@ -11,12 +11,15 @@ function setStatus(message, state) {
   statusBar.dataset.state = state;
 }
 
-function formatUpdatedAt(iso) {
-  if (!iso) {
+/**
+ * @param {string | null} sqliteUtc UTC timestamp from SQLite, e.g. "2026-10-03 12:31:52"
+ */
+function formatUpdatedAt(sqliteUtc) {
+  if (!sqliteUtc) {
     return '';
   }
 
-  const date = new Date(iso);
+  const date = new Date(`${sqliteUtc.replace(' ', 'T')}Z`);
   if (Number.isNaN(date.getTime())) {
     return '';
   }
@@ -164,6 +167,7 @@ async function saveAll() {
   saveAllButton.disabled = true;
 
   let savedCount = 0;
+  const failedPrayers = [];
   for (const prayer of prayers) {
     const input = inputsByPrayer.get(prayer);
     if (!input?.value.trim()) {
@@ -172,10 +176,15 @@ async function saveAll() {
     const saved = await savePrayer(prayer, null, { reload: false });
     if (saved) {
       savedCount += 1;
+    } else {
+      failedPrayers.push(prayer);
     }
   }
 
-  if (savedCount > 0) {
+  if (failedPrayers.length > 0) {
+    // Keep what was typed so it can be corrected.
+    setStatus(`Saved ${savedCount}, but not: ${failedPrayers.join(', ')}. Check those times.`, 'error');
+  } else if (savedCount > 0) {
     await loadSetup();
     setStatus(`Saved ${savedCount} prayer time(s).`, 'ok');
   }

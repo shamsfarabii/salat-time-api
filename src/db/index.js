@@ -11,11 +11,8 @@ export {
 export { SCHEMA_VERSION } from './schema.js';
 export { closeDb, getDb } from './client.js';
 
-export {
-  getAllJamaatTimes,
-  runJamaatCli,
-  setJamaatTime,
-} from './cli.js';
+export { runJamaatCli } from './cli.js';
+export { getAllJamaatTimes, setJamaatTime } from './jamaat-schedule.js';
 
 export {
   deleteJamaatTime,

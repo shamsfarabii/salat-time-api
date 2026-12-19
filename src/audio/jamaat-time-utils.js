@@ -1,6 +1,6 @@
 import { getMagribTime } from '../salah/magrib.js';
-import { addMinutes } from '../utils/date.js';
-import { isSameMinute } from '../utils/time-match.js';
+import { addMinutes, nextDay } from '../utils/date.js';
+import { isDue } from '../utils/time-match.js';
 import {
   MAGRIB_MASJID_MINUTES_BEFORE_WAQT,
   MASJID_MINUTES_BEFORE_JAMAAT,
@@ -104,21 +104,15 @@ export function resolveMagribWaqtForToday(now, location) {
     return null;
   }
 
-  const magribWaqt = getMagribTime(now, location.latitude, location.longitude);
-  if (!(magribWaqt instanceof Date) || Number.isNaN(magribWaqt.getTime())) {
-    return null;
-  }
-
-  return magribWaqt;
+  return getMagribTime(now, location.latitude, location.longitude);
 }
 
 /**
  * @param {Date} now
  * @param {JamaatReminderSchedule} schedule
- * @param {JamaatLocation} [_location]
  * @returns {Date}
  */
-export function resolveJamaatTimeForToday(now, schedule, _location) {
+export function resolveJamaatTimeForToday(now, schedule) {
   return buildDailyTime(now, schedule.jamaatHours, schedule.jamaatMinutes);
 }
 
@@ -136,7 +130,7 @@ export function getReminderTimeForToday(now, schedule, location) {
     }
   }
 
-  const jamaatTime = resolveJamaatTimeForToday(now, schedule, location);
+  const jamaatTime = resolveJamaatTimeForToday(now, schedule);
   return addMinutes(jamaatTime, -schedule.minutesBefore);
 }
 
@@ -168,7 +162,23 @@ export function resolveMasjidReferenceTimeForToday(now, schedule, location) {
     }
   }
 
-  return resolveJamaatTimeForToday(now, schedule, location);
+  return resolveJamaatTimeForToday(now, schedule);
+}
+
+/**
+ * Reminders for today's and tomorrow's jamaat. Tomorrow's matters because the
+ * reminder for a jamaat just after midnight plays before midnight.
+ *
+ * @param {Date} now
+ * @param {JamaatReminderSchedule} schedule
+ * @param {JamaatLocation} [location]
+ * @returns {Array<{ reminderTime: Date, jamaatTime: Date }>}
+ */
+export function getUpcomingReminders(now, schedule, location) {
+  return [now, nextDay(now)].map((date) => ({
+    reminderTime: getReminderTimeForToday(date, schedule, location),
+    jamaatTime: resolveMasjidReferenceTimeForToday(date, schedule, location),
+  }));
 }
 
 /**
@@ -178,14 +188,13 @@ export function resolveMasjidReferenceTimeForToday(now, schedule, location) {
  * @returns {JamaatReminderSchedule | null}
  */
 export function getMatchingJamaatReminder(now, schedules, location) {
-  for (const schedule of schedules) {
-    const reminderTime = getReminderTimeForToday(now, schedule, location);
-    if (isSameMinute(now, reminderTime)) {
-      return schedule;
-    }
-  }
-
-  return null;
+  return (
+    schedules.find((schedule) =>
+      getUpcomingReminders(now, schedule, location).some(({ reminderTime }) =>
+        isDue(reminderTime, now)
+      )
+    ) ?? null
+  );
 }
 
 /**

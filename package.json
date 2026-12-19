@@ -16,7 +16,9 @@
     "salah-audio": "node run-salah-audio.js",
     "seed-jamaat": "node scripts/seed-jamaat.js",
     "set": "node run-set-alarm.js",
-    "demo": "node examples/dhaka.js"
+    "demo": "node examples/dhaka.js",
+    "test": "node --test 'test/*.test.js'",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' 'test/*.test.js'"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",

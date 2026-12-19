@@ -2,59 +2,58 @@ import { addMilliseconds, nextDay } from '../utils/date.js';
 import { getFajrTime } from './fajr.js';
 import { getMagribTime } from './magrib.js';
 
-export function getNightPeriod(date, latitude, longitude) {
-  const magrib = getMagribTime(date, latitude, longitude);
-  const fajr = getFajrTime(nextDay(date), latitude, longitude);
+/**
+ * The night from magrib on `date` to fajr the next day. `durationMs` is null
+ * when either end does not occur (e.g. white nights at high latitudes).
+ *
+ * @param {Date} date
+ * @param {number} latitude
+ * @param {number} longitude
+ * @param {string} [timeZone] Zone that decides where the day starts; defaults to the system's
+ * @returns {{ magrib: Date | null, fajr: Date | null, durationMs: number | null }}
+ */
+export function getNightPeriod(date, latitude, longitude, timeZone) {
+  const magrib = getMagribTime(date, latitude, longitude, timeZone);
+  const fajr = getFajrTime(nextDay(date, timeZone), latitude, longitude, timeZone);
+  const durationMs = magrib && fajr ? fajr.getTime() - magrib.getTime() : null;
 
-  if (!magrib || !fajr) {
-    return { magrib, fajr, durationMs: null };
-  }
+  return { magrib, fajr, durationMs };
+}
+
+function afterMagrib({ magrib, durationMs }, fraction) {
+  return durationMs ? addMilliseconds(magrib, durationMs * fraction) : null;
+}
+
+function beforeFajr({ fajr, durationMs }, fraction) {
+  return durationMs ? addMilliseconds(fajr, -durationMs * fraction) : null;
+}
+
+export function getOneThirdOfNight(date, latitude, longitude, timeZone) {
+  return afterMagrib(getNightPeriod(date, latitude, longitude, timeZone), 1 / 3);
+}
+
+export function getTwoThirdOfNight(date, latitude, longitude, timeZone) {
+  return afterMagrib(getNightPeriod(date, latitude, longitude, timeZone), 2 / 3);
+}
+
+export function getHalfNight(date, latitude, longitude, timeZone) {
+  return afterMagrib(getNightPeriod(date, latitude, longitude, timeZone), 1 / 2);
+}
+
+export function getLastSixthOfNight(date, latitude, longitude, timeZone) {
+  return beforeFajr(getNightPeriod(date, latitude, longitude, timeZone), 1 / 6);
+}
+
+export function getNightTimes(date, latitude, longitude, timeZone) {
+  const night = getNightPeriod(date, latitude, longitude, timeZone);
 
   return {
-    magrib,
-    fajr,
-    durationMs: fajr.getTime() - magrib.getTime(),
-  };
-}
-
-function fractionFromMagrib(date, latitude, longitude, fraction) {
-  const { magrib, durationMs } = getNightPeriod(date, latitude, longitude);
-  if (!magrib || !durationMs) {
-    return null;
-  }
-  return addMilliseconds(magrib, durationMs * fraction);
-}
-
-export function getOneThirdOfNight(date, latitude, longitude) {
-  return fractionFromMagrib(date, latitude, longitude, 1 / 3);
-}
-
-export function getTwoThirdOfNight(date, latitude, longitude) {
-  return fractionFromMagrib(date, latitude, longitude, 2 / 3);
-}
-
-export function getHalfNight(date, latitude, longitude) {
-  return fractionFromMagrib(date, latitude, longitude, 1 / 2);
-}
-
-export function getLastSixthOfNight(date, latitude, longitude) {
-  const { fajr, durationMs } = getNightPeriod(date, latitude, longitude);
-  if (!fajr || !durationMs) {
-    return null;
-  }
-  return addMilliseconds(fajr, -durationMs / 6);
-}
-
-export function getNightTimes(date, latitude, longitude) {
-  const { magrib, fajr, durationMs } = getNightPeriod(date, latitude, longitude);
-
-  return {
-    start: magrib,
-    end: fajr,
-    durationMs,
-    oneThird: getOneThirdOfNight(date, latitude, longitude),
-    twoThird: getTwoThirdOfNight(date, latitude, longitude),
-    half: getHalfNight(date, latitude, longitude),
-    lastSixth: getLastSixthOfNight(date, latitude, longitude),
+    start: night.magrib,
+    end: night.fajr,
+    durationMs: night.durationMs,
+    oneThird: afterMagrib(night, 1 / 3),
+    twoThird: afterMagrib(night, 2 / 3),
+    half: afterMagrib(night, 1 / 2),
+    lastSixth: beforeFajr(night, 1 / 6),
   };
 }

@@ -43,9 +43,9 @@ function crossingDirection(timeMs, latitude, longitude) {
   return after > before ? 'upward' : 'downward';
 }
 
-function findElevationCrossings(date, latitude, longitude, targetElevation) {
-  const dayStartMs = startOfDay(date).getTime();
-  const dayEndMs = endOfDay(date).getTime();
+function findElevationCrossings(date, latitude, longitude, targetElevation, timeZone) {
+  const dayStartMs = startOfDay(date, timeZone).getTime();
+  const dayEndMs = endOfDay(date, timeZone).getTime();
 
   const crossings = [];
   let previousTimeMs = dayStartMs;
@@ -85,8 +85,20 @@ function findElevationCrossings(date, latitude, longitude, targetElevation) {
   return crossings;
 }
 
-export function getSunElevationCrossings(date, latitude, longitude, targetElevation) {
-  const crossings = findElevationCrossings(date, latitude, longitude, targetElevation);
+export function getSunElevationCrossings(
+  date,
+  latitude,
+  longitude,
+  targetElevation,
+  timeZone
+) {
+  const crossings = findElevationCrossings(
+    date,
+    latitude,
+    longitude,
+    targetElevation,
+    timeZone
+  );
 
   return {
     dawn: crossings.find((crossing) => crossing.direction === 'upward')?.time ?? null,
@@ -95,9 +107,9 @@ export function getSunElevationCrossings(date, latitude, longitude, targetElevat
   };
 }
 
-export function getSolarNoon(date, latitude, longitude) {
-  let low = startOfDay(date).getTime();
-  let high = endOfDay(date).getTime();
+export function getSolarNoon(date, latitude, longitude, timeZone) {
+  let low = startOfDay(date, timeZone).getTime();
+  let high = endOfDay(date, timeZone).getTime();
 
   for (let i = 0; i < TERNARY_ITERATIONS; i += 1) {
     const leftThird = low + (high - low) / 3;

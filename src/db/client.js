@@ -47,8 +47,10 @@ function applyMigrations(db) {
   const currentVersion = getAppliedSchemaVersion(db);
 
   if (currentVersion < 2 && tableExists(db, 'locations')) {
-    db.exec(MIGRATION_SQL[2]);
-    db.prepare('INSERT INTO schema_migrations (version) VALUES (?)').run(2);
+    db.transaction(() => {
+      db.exec(MIGRATION_SQL[2]);
+      db.prepare('INSERT INTO schema_migrations (version) VALUES (?)').run(2);
+    })();
     return;
   }
 

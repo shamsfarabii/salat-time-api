@@ -8,15 +8,16 @@ export {
 } from './config.js';
 export { getMatchingAdhanPrayer } from './get-matching-adhan.js';
 export { checkAndPlayAdhan } from './check-and-play-adhan.js';
-export { startAdhanScheduler } from './scheduler.js';
-export { playStartThenAdhan } from './play-prayer-adhan-sequence.js';
+export { startAdhanScheduler } from './adhan-scheduler.js';
+export { playStartThenAdhan } from './play-start-then-adhan.js';
 export { startSpecialTimeScheduler } from './special-time-scheduler.js';
-export { startCustomAlarm } from './start-custom-alarm.js';
+export { startCustomAlarm } from './custom-alarm.js';
 export { createNodeAudioPlayer } from './node-player.js';
 export { resolveAudioPath } from './resolve-audio-path.js';
 export { resolveAdhanSalahTimes } from './resolve-adhan-times.js';
 export { resolveSpecialSalahTimes } from './resolve-special-times.js';
 export { startJamaatReminderScheduler } from './jamaat-reminder-scheduler.js';
+export { startSalahAudio } from './start-salah-audio.js';
 export {
   MAGRIB_MASJID_MINUTES_BEFORE_WAQT,
   MASJID_MINUTES_BEFORE_JAMAAT,

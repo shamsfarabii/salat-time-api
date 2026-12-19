@@ -60,7 +60,7 @@ const alarm = startCustomAlarm({
     console.log(`Audio: ${audioArg}`);
   },
   onPlayed: ({ time }) => {
-    console.log(`Playing alarm at ${time.toLocaleTimeString()}`);
+    console.log(`Played alarm at ${time.toLocaleTimeString()}`);
 
     if (repeat === 'once') {
       process.exit(0);
@@ -68,7 +68,10 @@ const alarm = startCustomAlarm({
   },
   onError: (error) => {
     console.error('Alarm playback failed:', error);
-    process.exit(1);
+
+    if (repeat === 'once') {
+      process.exit(1);
+    }
   },
 });
 

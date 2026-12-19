@@ -1,8 +1,5 @@
 import { getDb } from '../client.js';
-import {
-  assertJamaatPrayer,
-  assertTimeOfDay,
-} from '../constants.js';
+import { JAMAAT_PRAYERS, assertJamaatPrayer, assertTimeOfDay } from '../constants.js';
 
 /**
  * @typedef {import('../constants.js').JamaatPrayer} JamaatPrayer
@@ -19,25 +16,10 @@ import {
  * @property {string} updated_at
  */
 
-const PRAYER_ORDER_SQL = `
-  CASE prayer
-    WHEN 'fajr' THEN 1
-    WHEN 'zuhr' THEN 2
-    WHEN 'asr' THEN 3
-    WHEN 'magrib' THEN 4
-    WHEN 'isha' THEN 5
-  END
-`;
-
-/**
- * @param {JamaatTimeRow} row
- */
-function mapJamaatTimeRow(row) {
-  return {
-    ...row,
-    enabled: /** @type {0 | 1} */ (row.enabled),
-  };
-}
+/** Sorts rows with a `prayer` column into prayer order (fajr first). */
+export const PRAYER_ORDER_SQL = `CASE prayer ${JAMAAT_PRAYERS.map(
+  (prayer, index) => `WHEN '${prayer}' THEN ${index}`
+).join(' ')} END`;
 
 /**
  * @param {{ dbPath?: string, includeDisabled?: boolean }} [options]
@@ -51,7 +33,7 @@ export function listJamaatTimes(options = {}) {
     ? `SELECT * FROM jamaat_times ORDER BY ${PRAYER_ORDER_SQL}`
     : `SELECT * FROM jamaat_times WHERE enabled = 1 ORDER BY ${PRAYER_ORDER_SQL}`;
 
-  return db.prepare(query).all().map(mapJamaatTimeRow);
+  return db.prepare(query).all();
 }
 
 /**
@@ -61,8 +43,7 @@ export function listJamaatTimes(options = {}) {
  */
 export function getJamaatTimeById(id, options = {}) {
   const db = getDb(options);
-  const row = db.prepare('SELECT * FROM jamaat_times WHERE id = ?').get(id);
-  return row ? mapJamaatTimeRow(row) : undefined;
+  return db.prepare('SELECT * FROM jamaat_times WHERE id = ?').get(id);
 }
 
 /**
@@ -72,12 +53,9 @@ export function getJamaatTimeById(id, options = {}) {
  */
 export function getJamaatTimeByPrayer(prayer, options = {}) {
   const db = getDb(options);
-  const normalizedPrayer = assertJamaatPrayer(prayer);
-  const row = db
+  return db
     .prepare('SELECT * FROM jamaat_times WHERE prayer = ?')
-    .get(normalizedPrayer);
-
-  return row ? mapJamaatTimeRow(row) : undefined;
+    .get(assertJamaatPrayer(prayer));
 }
 
 /**
@@ -107,12 +85,7 @@ export function upsertJamaatTime(input) {
        updated_at = datetime('now')`
   ).run(prayer, input.hours, input.minutes, enabled);
 
-  const row = getJamaatTimeByPrayer(prayer, input);
-  if (!row) {
-    throw new Error(`Failed to save jamaat time for ${prayer}`);
-  }
-
-  return row;
+  return getJamaatTimeByPrayer(prayer, input);
 }
 
 /**

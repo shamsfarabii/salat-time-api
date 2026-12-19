@@ -1,6 +1,6 @@
 import { getDb } from '../client.js';
 import { assertMinutesBefore } from '../constants.js';
-import { getJamaatTimeById } from './jamaat-times.js';
+import { PRAYER_ORDER_SQL, getJamaatTimeById } from './jamaat-times.js';
 
 /**
  * @typedef {Object} JamaatReminderRow
@@ -21,16 +21,6 @@ import { getJamaatTimeById } from './jamaat-times.js';
  */
 
 /**
- * @param {JamaatReminderRow} row
- */
-function mapReminderRow(row) {
-  return {
-    ...row,
-    enabled: /** @type {0 | 1} */ (row.enabled),
-  };
-}
-
-/**
  * @param {number} jamaatTimeId
  * @param {{ dbPath?: string, includeDisabled?: boolean }} [options]
  * @returns {JamaatReminderRow[]}
@@ -47,7 +37,7 @@ export function listRemindersByJamaatTime(jamaatTimeId, options = {}) {
        WHERE jamaat_time_id = ? AND enabled = 1
        ORDER BY minutes_before ASC`;
 
-  return db.prepare(query).all(jamaatTimeId).map(mapReminderRow);
+  return db.prepare(query).all(jamaatTimeId);
 }
 
 /**
@@ -57,7 +47,7 @@ export function listRemindersByJamaatTime(jamaatTimeId, options = {}) {
 export function listActiveReminders(options = {}) {
   const db = getDb(options);
 
-  const rows = db
+  return db
     .prepare(
       `SELECT
          r.id,
@@ -74,23 +64,10 @@ export function listActiveReminders(options = {}) {
        WHERE j.enabled = 1
          AND r.enabled = 1
        ORDER BY
-         CASE j.prayer
-           WHEN 'fajr' THEN 1
-           WHEN 'zuhr' THEN 2
-           WHEN 'asr' THEN 3
-           WHEN 'magrib' THEN 4
-           WHEN 'isha' THEN 5
-         END,
+         ${PRAYER_ORDER_SQL},
          r.minutes_before`
     )
     .all();
-
-  return rows.map((row) => ({
-    ...mapReminderRow(row),
-    prayer: row.prayer,
-    jamaat_hours: row.jamaat_hours,
-    jamaat_minutes: row.jamaat_minutes,
-  }));
 }
 
 /**
@@ -100,8 +77,7 @@ export function listActiveReminders(options = {}) {
  */
 export function getReminderById(id, options = {}) {
   const db = getDb(options);
-  const row = db.prepare('SELECT * FROM jamaat_reminders WHERE id = ?').get(id);
-  return row ? mapReminderRow(row) : undefined;
+  return db.prepare('SELECT * FROM jamaat_reminders WHERE id = ?').get(id);
 }
 
 /**
@@ -123,7 +99,7 @@ export function upsertJamaatReminder(input) {
     throw new Error(`Jamaat time not found: ${input.jamaatTimeId}`);
   }
 
-  const audioFile = String(input.audioFile).trim();
+  const audioFile = String(input.audioFile ?? '').trim();
   if (!audioFile) {
     throw new Error('audioFile is required');
   }
@@ -138,17 +114,11 @@ export function upsertJamaatReminder(input) {
        enabled = excluded.enabled`
   ).run(input.jamaatTimeId, input.minutesBefore, audioFile, enabled);
 
-  const row = db
+  return db
     .prepare(
       'SELECT * FROM jamaat_reminders WHERE jamaat_time_id = ? AND minutes_before = ?'
     )
     .get(input.jamaatTimeId, input.minutesBefore);
-
-  if (!row) {
-    throw new Error('Failed to save jamaat reminder');
-  }
-
-  return mapReminderRow(row);
 }
 
 /**
@@ -174,7 +144,7 @@ export function updateJamaatReminder(id, updates) {
 
   const audioFile =
     updates.audioFile !== undefined
-      ? String(updates.audioFile).trim()
+      ? String(updates.audioFile ?? '').trim()
       : existing.audio_file;
 
   if (!audioFile) {

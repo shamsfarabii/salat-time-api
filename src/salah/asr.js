@@ -10,12 +10,13 @@ function getAsrElevation(maximumElevation, shadowFactor) {
   return Math.atan(1 / (shadowFactor + noonShadow)) * RAD_TO_DEG;
 }
 
-function findAsrTime(date, latitude, longitude, asrElevation, zuhrTime) {
+function findAsrTime(date, latitude, longitude, asrElevation, zuhrTime, timeZone) {
   const { dusk, crossings } = getSunElevationCrossings(
     date,
     latitude,
     longitude,
-    asrElevation
+    asrElevation,
+    timeZone
   );
 
   if (dusk && dusk > zuhrTime) {
@@ -29,18 +30,23 @@ function findAsrTime(date, latitude, longitude, asrElevation, zuhrTime) {
   return afternoonCrossing ? afternoonCrossing.time : null;
 }
 
-export function getAsrTime(date, latitude, longitude) {
-  return getAsrTimes(date, latitude, longitude).asr;
+export function getAsrTime(date, latitude, longitude, timeZone) {
+  return getAsrTimes(date, latitude, longitude, timeZone).asr;
 }
 
-export function getAsrTimes(date, latitude, longitude) {
-  const { zuhr, maximumElevation } = getZuhrDetails(date, latitude, longitude);
+export function getAsrTimes(date, latitude, longitude, timeZone) {
+  const { zuhr, maximumElevation } = getZuhrDetails(date, latitude, longitude, timeZone);
+
+  // The sun never clears the horizon (polar night), so nothing casts a shadow.
+  if (maximumElevation <= 0) {
+    return { asr: null, asrHanafi: null };
+  }
 
   const standardElevation = getAsrElevation(maximumElevation, SHADOW_FACTOR_STANDARD);
   const hanafiElevation = getAsrElevation(maximumElevation, SHADOW_FACTOR_HANAFI);
 
   return {
-    asr: findAsrTime(date, latitude, longitude, standardElevation, zuhr),
-    asrHanafi: findAsrTime(date, latitude, longitude, hanafiElevation, zuhr),
+    asr: findAsrTime(date, latitude, longitude, standardElevation, zuhr, timeZone),
+    asrHanafi: findAsrTime(date, latitude, longitude, hanafiElevation, zuhr, timeZone),
   };
 }

@@ -71,7 +71,11 @@ export const MIGRATION_SQL = {
       r.created_at
     FROM jamaat_reminders r
     INNER JOIN jamaat_times j_old ON j_old.id = r.jamaat_time_id
-    INNER JOIN jamaat_times_new j_new ON j_new.prayer = j_old.prayer;
+    INNER JOIN jamaat_times_new j_new ON j_new.prayer = j_old.prayer
+    -- Locations may share a reminder: keep the one of the newest jamaat time.
+    WHERE true
+    ORDER BY j_old.id DESC
+    ON CONFLICT(jamaat_time_id, minutes_before) DO NOTHING;
 
     DROP TABLE jamaat_reminders;
     DROP TABLE jamaat_times;

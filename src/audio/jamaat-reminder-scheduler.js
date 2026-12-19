@@ -1,199 +1,77 @@
-import { truncateToMinute } from '../utils/time-match.js';
 import { listJamaatTimes } from '../db/repositories/jamaat-times.js';
-import { resolveAudioPath } from './resolve-audio-path.js';
+import { assertPlayAudio, createEventScheduler } from './event-scheduler.js';
 import {
   buildMasjidSchedules,
   getMasjidMinutesBeforeReference,
-  getReminderTimeForToday,
-  resolveMasjidReferenceTimeForToday,
+  getUpcomingReminders,
 } from './jamaat-time-utils.js';
-import { createNonOverlappingTickRunner } from './tick-runner.js';
-import {
-  createDeferredTimer,
-  delayUntil,
-  startOfNextLocalDay,
-} from './event-timer.js';
+import { resolveAudioPath } from './resolve-audio-path.js';
+
+/** How often saved jamaat times are re-read, so edits from the admin UI or CLI apply. */
+const RELOAD_INTERVAL_MS = 30_000;
 
 /**
- * @typedef {Object} JamaatReminderSchedulerOptions
- * @property {number} [latitude] Required for Maghrib Masjid (5 min before waqt)
- * @property {number} [longitude] Required for Maghrib Masjid (5 min before waqt)
- * @property {string} [audioBaseDir]
- * @property {string} [dbPath]
- * @property {(filePath: string, context: {
- *   prayer: string,
- *   reminderTime: Date,
- *   jamaatTime: Date,
- *   minutesBefore: number,
- *   reminderId: string,
- *   audioKind: 'masjid',
- * }) => Promise<void>} playAudio
- * @property {(result: {
- *   prayer: string,
- *   reminderTime: Date,
- *   jamaatTime: Date,
- *   minutesBefore: number,
- *   reminderId: string,
- *   audioKind: 'masjid',
- * }) => void} [onPlayed]
- * @property {(error: unknown) => void} [onError]
+ * @typedef {Object} JamaatReminderPlayback
+ * @property {string} prayer
+ * @property {Date} reminderTime
+ * @property {Date} jamaatTime Jamaat time, or the waqt for magrib
+ * @property {number} minutesBefore
+ * @property {string} reminderId
+ * @property {'masjid'} audioKind
  */
 
 /**
- * @typedef {import('./jamaat-time-utils.js').JamaatReminderSchedule} JamaatReminderSchedule
- */
-
-/**
- * @param {Date} now
- * @param {JamaatReminderSchedule[]} schedules
- * @param {{ latitude: number, longitude: number } | undefined} location
- * @returns {Array<{ schedule: JamaatReminderSchedule, reminderTime: Date }>}
- */
-function getOrderedRemindersForDay(now, schedules, location) {
-  return schedules
-    .map((schedule) => {
-      const reminderTime = getReminderTimeForToday(now, schedule, location);
-      if (!(reminderTime instanceof Date) || Number.isNaN(reminderTime.getTime())) {
-        return null;
-      }
-
-      return { schedule, reminderTime };
-    })
-    .filter((entry) => entry !== null)
-    .sort((a, b) => a.reminderTime.getTime() - b.reminderTime.getTime());
-}
-
-/**
- * Play Masjid audio before jamaat (Maghrib: 5 min before waqt).
- * Uses a single timer until the next reminder instead of polling the clock.
+ * Play the Masjid audio before each saved jamaat (for magrib: before the waqt).
  *
- * @param {JamaatReminderSchedulerOptions} options
- * @returns {{ stop: () => void, checkNow: () => Promise<{
- *   prayer: string,
- *   reminderTime: Date,
- *   jamaatTime: Date,
- *   minutesBefore: number,
- *   reminderId: string,
- *   audioKind: 'masjid',
- * } | null> }}
+ * @param {Object} options
+ * @param {(filePath: string, context: JamaatReminderPlayback) => Promise<void>} options.playAudio
+ * @param {number} [options.latitude] Needed to calculate the magrib waqt
+ * @param {number} [options.longitude] Needed to calculate the magrib waqt
+ * @param {string} [options.audioBaseDir]
+ * @param {string} [options.dbPath]
+ * @param {(playback: JamaatReminderPlayback) => void} [options.onPlayed]
+ * @param {(error: unknown) => void} [options.onError]
+ * @returns {{ stop: () => void, checkNow: () => Promise<JamaatReminderPlayback | null> }}
  */
 export function startJamaatReminderScheduler({
+  playAudio,
   latitude,
   longitude,
   audioBaseDir,
   dbPath,
-  playAudio,
   onPlayed,
   onError,
 }) {
-  if (typeof playAudio !== 'function') {
-    throw new Error('playAudio callback is required');
-  }
+  assertPlayAudio(playAudio);
 
-  let lastPlayedKey = null;
-  const timer = createDeferredTimer();
+  const location = { latitude, longitude };
 
-  const location =
-    Number.isFinite(latitude) && Number.isFinite(longitude)
-      ? { latitude, longitude }
-      : undefined;
-
-  const loadSchedules = () => {
-    const jamaatTimes = listJamaatTimes({ dbPath, includeDisabled: false });
-    return buildMasjidSchedules(jamaatTimes, audioBaseDir);
-  };
-
-  const checkNow = async () => {
-    const now = new Date();
-    const schedules = loadSchedules();
-    const nowMinute = truncateToMinute(now);
-
-    for (const { schedule, reminderTime } of getOrderedRemindersForDay(now, schedules, location)) {
-      if (truncateToMinute(reminderTime) !== nowMinute) {
-        continue;
-      }
-
-      const playKey = `${schedule.reminderId}-${nowMinute}`;
-      if (playKey === lastPlayedKey) {
-        continue;
-      }
-
-      const jamaatTime = resolveMasjidReferenceTimeForToday(now, schedule, location);
-      const minutesBefore = getMasjidMinutesBeforeReference(schedule);
-      const resolvedPath = resolveAudioPath(schedule.audioFile, audioBaseDir);
-      lastPlayedKey = playKey;
-
-      try {
-        await playAudio(resolvedPath, {
-          prayer: schedule.prayer,
-          reminderTime,
+  return createEventScheduler({
+    maxSleepMs: RELOAD_INTERVAL_MS,
+    getEvents: (now) => {
+      const jamaatTimes = listJamaatTimes({ dbPath, includeDisabled: false });
+      return buildMasjidSchedules(jamaatTimes, audioBaseDir).flatMap((schedule) =>
+        getUpcomingReminders(now, schedule, location).map(({ reminderTime, jamaatTime }) => ({
+          id: schedule.reminderId,
+          time: reminderTime,
           jamaatTime,
-          minutesBefore,
-          reminderId: schedule.reminderId,
-          audioKind: 'masjid',
-        });
-      } catch (error) {
-        lastPlayedKey = null;
-        throw error;
-      }
-
-      const result = {
+          schedule,
+        }))
+      );
+    },
+    playEvent: async ({ time: reminderTime, jamaatTime, schedule }) => {
+      const playback = {
         prayer: schedule.prayer,
         reminderTime,
         jamaatTime,
-        minutesBefore,
+        minutesBefore: getMasjidMinutesBeforeReference(schedule),
         reminderId: schedule.reminderId,
-        audioKind: /** @type {'masjid'} */ ('masjid'),
+        audioKind: 'masjid',
       };
-
-      onPlayed?.(result);
-      return result;
-    }
-
-    return null;
-  };
-
-  const armNextWake = () => {
-    if (timer.stopped) {
-      return;
-    }
-
-    const now = new Date();
-    const nowMinute = truncateToMinute(now);
-    const schedules = loadSchedules();
-    const dayReminders = getOrderedRemindersForDay(now, schedules, location);
-
-    for (const { schedule, reminderTime } of dayReminders) {
-      const reminderMinute = truncateToMinute(reminderTime);
-      if (reminderMinute < nowMinute) {
-        continue;
-      }
-
-      const playKey = `${schedule.reminderId}-${reminderMinute}`;
-      if (reminderMinute === nowMinute && playKey === lastPlayedKey) {
-        continue;
-      }
-
-      const wakeAt = new Date(reminderMinute);
-      timer.schedule(delayUntil(wakeAt, now), runWake);
-      return;
-    }
-
-    const nextDay = startOfNextLocalDay(now);
-    timer.schedule(delayUntil(nextDay, now) + 1_000, runWake);
-  };
-
-  const runWake = createNonOverlappingTickRunner(async () => {
-    await checkNow();
-    armNextWake();
-  }, onError);
-
-  armNextWake();
-
-  return {
-    stop: () => {
-      timer.stop();
+      await playAudio(resolveAudioPath(schedule.audioFile, audioBaseDir), playback);
+      onPlayed?.(playback);
+      return playback;
     },
-    checkNow,
-  };
+    onError,
+  });
 }

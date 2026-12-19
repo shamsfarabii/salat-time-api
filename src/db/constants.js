@@ -4,7 +4,9 @@ import { ADHAN_PRAYERS } from '../audio/constants.js';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-export const DEFAULT_DB_PATH = path.join(packageRoot, 'data', 'salah-time.db');
+/** Set SALAH_DB_PATH to use a different database file. */
+export const DEFAULT_DB_PATH =
+  process.env.SALAH_DB_PATH ?? path.join(packageRoot, 'data', 'salah-time.db');
 
 /** @typedef {'fajr' | 'zuhr' | 'asr' | 'magrib' | 'isha'} JamaatPrayer */
 

@@ -1,5 +1,9 @@
-/** Maximum delay accepted by Node's `setTimeout` (~24.8 days). */
-export const MAX_SET_TIMEOUT_MS = 2_147_483_647;
+/**
+ * Longest single sleep before re-checking the wall clock. `setTimeout` pauses
+ * while the machine is suspended and ignores system clock changes, so one long
+ * timer can fire late.
+ */
+export const MAX_SLEEP_MS = 30_000;
 
 /**
  * Milliseconds from `now` until `target` (0 if `target` is in the past).
@@ -25,64 +29,44 @@ export function startOfNextLocalDay(now) {
 }
 
 /**
- * Schedules work after a delay, chunking when `delayMs` exceeds {@link MAX_SET_TIMEOUT_MS}.
+ * A single-slot timer that fires at a wall-clock deadline, sleeping at most
+ * {@link MAX_SLEEP_MS} at a time. Scheduling again replaces the pending work;
+ * after `stop()` nothing can be scheduled.
  *
- * @returns {{
- *   schedule: (delayMs: number, onFire: () => void) => void,
- *   clear: () => void,
- *   stop: () => void,
- *   stopped: boolean,
- * }}
+ * @returns {{ schedule: (delayMs: number, onFire: () => void) => void, stop: () => void }}
  */
 export function createDeferredTimer() {
   let timerId = null;
   let stopped = false;
 
-  const clear = () => {
-    if (timerId !== null) {
-      clearTimeout(timerId);
-      timerId = null;
-    }
-  };
-
-  /**
-   * @param {number} delayMs
-   * @param {() => void} onFire
-   */
   const schedule = (delayMs, onFire) => {
-    clear();
+    clearTimeout(timerId);
     if (stopped) {
       return;
     }
 
-    const chunkMs = Math.min(Math.max(0, delayMs), MAX_SET_TIMEOUT_MS);
-    timerId = setTimeout(() => {
-      timerId = null;
-      if (stopped) {
-        return;
-      }
+    const deadlineMs = Date.now() + Math.max(0, delayMs);
 
-      const remainingMs = delayMs - chunkMs;
-      if (remainingMs > 0) {
-        schedule(remainingMs, onFire);
-        return;
-      }
+    const sleep = () => {
+      const remainingMs = Math.max(0, deadlineMs - Date.now());
+      timerId = setTimeout(wakeUp, Math.min(remainingMs, MAX_SLEEP_MS));
+    };
 
-      onFire();
-    }, chunkMs);
+    const wakeUp = () => {
+      if (Date.now() < deadlineMs) {
+        sleep();
+      } else {
+        onFire();
+      }
+    };
+
+    sleep();
   };
 
   const stop = () => {
     stopped = true;
-    clear();
+    clearTimeout(timerId);
   };
 
-  return {
-    schedule,
-    clear,
-    stop,
-    get stopped() {
-      return stopped;
-    },
-  };
+  return { schedule, stop };
 }

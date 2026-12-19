@@ -5,9 +5,9 @@ export const DEFAULT_CAUTION_MINUTES = 4;
 export const LOCAL_SUNSET_CAUTION_MINUTES = 2;
 
 export function getIftarTime(date, latitude, longitude, options = {}) {
-  const { localMagribTime = null, cautionMinutes = null } = options;
+  const { localMagribTime = null, cautionMinutes = null, timeZone } = options;
 
-  const calculatedMagrib = getMagribTime(date, latitude, longitude);
+  const calculatedMagrib = getMagribTime(date, latitude, longitude, timeZone);
 
   const hasLocalMagrib = localMagribTime instanceof Date;
   const baseMagribTime = hasLocalMagrib ? localMagribTime : calculatedMagrib;

@@ -42,16 +42,11 @@ function isCommandAvailable(command) {
 }
 
 /**
+ * @param {(command: string) => boolean} isAvailable
  * @returns {PlayerConfig | null}
  */
-function findCliMp3PlayerConfig() {
-  for (const player of MP3_CLI_PLAYERS) {
-    if (isCommandAvailable(player.command)) {
-      return player;
-    }
-  }
-
-  return null;
+function findCliMp3PlayerConfig(isAvailable) {
+  return MP3_CLI_PLAYERS.find((player) => isAvailable(player.command)) ?? null;
 }
 
 /**
@@ -78,24 +73,34 @@ function getWindowsWmPlayerConfig() {
 }
 
 /**
- * @returns {PlayerConfig | null}
+ * @param {string} [os]
+ * @param {(command: string) => boolean} [isAvailable]
+ * @returns {PlayerConfig}
  */
-function getPlatformPlayerConfig() {
-  const os = platform();
-
+export function getPlayerConfig(os = platform(), isAvailable = isCommandAvailable) {
   if (os === 'darwin') {
     return { command: 'afplay', args: (filePath) => [filePath] };
   }
 
   if (os === 'linux') {
-    return findCliMp3PlayerConfig();
+    const config = findCliMp3PlayerConfig(isAvailable);
+    if (!config) {
+      throw new Error(
+        'No MP3 audio player found on Linux. Install one of: mpv, ffmpeg (ffplay), or mpg123. ' +
+          'On Fedora: sudo dnf install mpv',
+      );
+    }
+
+    return config;
   }
 
   if (os === 'win32') {
-    return findCliMp3PlayerConfig() ?? getWindowsWmPlayerConfig();
+    return findCliMp3PlayerConfig(isAvailable) ?? getWindowsWmPlayerConfig();
   }
 
-  return null;
+  throw new Error(
+    `No built-in audio player for platform "${os}". Provide a custom playAudio callback.`,
+  );
 }
 
 /**
@@ -128,22 +133,5 @@ function createRawPlayer(config) {
  * @returns {(filePath: string, context?: unknown) => Promise<void>}
  */
 export function createNodeAudioPlayer() {
-  const config = getPlatformPlayerConfig();
-
-  if (!config) {
-    const os = platform();
-
-    if (os === 'linux') {
-      throw new Error(
-        'No MP3 audio player found on Linux. Install one of: mpv, ffmpeg (ffplay), or mpg123. ' +
-          'On Fedora: sudo dnf install mpv',
-      );
-    }
-
-    throw new Error(
-      `No built-in audio player for platform "${os}". Provide a custom playAudio callback.`,
-    );
-  }
-
-  return createPlaybackQueue(createRawPlayer(config));
+  return createPlaybackQueue(createRawPlayer(getPlayerConfig()));
 }
